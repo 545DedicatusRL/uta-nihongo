@@ -376,6 +376,9 @@ ruby { ruby-align: center; }
 .k-line .jp { font: 700 calc(var(--ks) * var(--k, 1)) / 1 var(--font-ja); line-height: calc(var(--ks) * 1.78); /* 够高，注音才不会把这一行再顶高：有没有注音的句子一样高 */ letter-spacing: .01em; white-space: nowrap; filter: drop-shadow(0 2px 14px rgba(0, 0, 0, .42)); }
 /* 三样都把高度写死：不同的字（汉字、假名、英文、空行）排出来的行高会差一两个像素，不写死的话换词时另一行会跟着抖 */
 .k-line .jp { height: calc(var(--ks) * 1.78); }
+/* 文节之间的换行点（<wbr>，给滚动歌词的长句用的）在这里要拿掉：光写 nowrap 挡不住它，一句只要比这一行宽出一点点就会折成两行
+   ——换句时留在原地淡出的那一份（.k-ghost）宽度是取整过的，最容易中招；太长的句子也因此量不出真实宽度、缩不下来 */
+.k-line .jp wbr { display: none; }
 .k-line .zh, .k-line .roma { height: 1.5em; line-height: 1.5; }
 .k-line .zh { font-size: clamp(14px, 1.5vw, 24px); font-weight: 500; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(0, 0, 0, .4); }
 .k-line .roma { font-size: clamp(11px, 1.05vw, 16px); letter-spacing: .05em; color: rgba(255, 255, 255, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
