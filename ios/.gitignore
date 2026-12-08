@@ -1,0 +1,5 @@
+# Xcode 的个人设置和编译产物
+xcuserdata/
+*.xcuserstate
+build/
+DerivedData/

@@ -1,0 +1,5 @@
+/* iOS 版另加的样式（只有 App 里会载入，见 inject.html）。
+   界面铺满整块屏幕，背景伸到刘海和底部横条下面；内容让开这些地方 */
+#app { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* 长按文字时不弹系统的放大镜 / 菜单，点按钮时不闪灰块 */
+html { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
