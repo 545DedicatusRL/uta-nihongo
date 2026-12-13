@@ -283,6 +283,25 @@ function parseYRC(text) {
   return out;
 }
 
+// 开头那行「歌名 - 歌手」不是歌词，去掉（buildLines 里只去掉了没有翻译的；这里补上带翻译的——翻译那行也是「歌名 - 歌手」的样子）。
+// 认法：第一行，中间有「 - 」，并且
+//   · 横线两边有一边正好是这首歌的歌名或歌手（cand 里的），在开头 5 秒以内；或者
+//   · 对不上名字（歌词源里写的是别的语言的歌名），但就在最开头（1.5 秒以内），而且没有翻译、或者翻译也是「… - …」、
+//     或者「翻译」其实是一句版权声明（QQ 音乐的歌词常这样：歌名 - 歌手 ｜ TME享有本翻译作品的著作权）
+// 不改缓存文件：读缓存时也过一遍，以前存下来的歌词一样生效
+const TITLE_DASH = /\s[-–—]\s/;
+const TITLE_NOTICE = /著作[权權]|版[权權]|翻[译譯]由|歌[词詞]贡献|翻[译譯]贡献/;
+const titleKey = (s) => String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+export function dropTitleLine(lines, cand) {
+  const l = Array.isArray(lines) && lines.length > 3 ? lines[0] : null;
+  if (!l || !TITLE_DASH.test(l.text || '')) return lines;
+  const parts = l.text.split(TITLE_DASH).map(titleKey).filter((p) => p.length >= 2);
+  const names = [cand?.title, ...(cand?.artists || [])].map(titleKey).filter((n) => n.length >= 2);
+  const named = names.some((n) => parts.some((p) => p === n || p.includes(n) || n.includes(p)));
+  if (named ? l.t < 5 : l.t < 1.5 && (!l.zh || TITLE_DASH.test(l.zh) || TITLE_NOTICE.test(l.zh))) lines.shift();
+  return lines;
+}
+
 function nearest(entries, t, tol) {
   let best = null;
   for (const e of entries) {
@@ -394,9 +413,10 @@ export async function fetchLyrics(cand, refresh = false) {
   const file = `lyrics/${cand.source}-${safeName(cand.id)}.json`;
   if (!refresh) {
     const hit = readJSON(file, null);
-    if (hit) return hit;
+    if (hit) { dropTitleLine(hit.lines, cand); return hit; }
   }
   const data = cand.source === 'qq' ? await fetchQQ(cand.id, cand.songId) : await fetchNetease(cand.id);
+  dropTitleLine(data.lines, cand);
   const text = data.lines.map((l) => l.text).join('');
   data.flags = {
     lines: data.lines.length,

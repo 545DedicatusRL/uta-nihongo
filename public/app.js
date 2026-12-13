@@ -213,12 +213,14 @@ function groupFrom() {
   return g && S.grpFrom >= g[0] && S.grpFrom <= a ? S.grpFrom : Math.max(a, 0);
 }
 
-// 长间奏插入「间奏」占位行（三个点）
+// 长间奏插入「间奏」占位行（三个点）：离上一句结束超过这么多秒才算间奏。
+// 逐行歌词 6 秒；逐字歌词 10 秒——逐字歌词里一句的结束是最后一个字唱完的那一刻，比逐行歌词（到下一个时间戳为止）早得多，
+// 同样 6 秒的话句子之间稍长一点的停顿都会冒出三个点
 function withGaps(lines) {
   const out = [];
   lines.forEach((l, i) => {
     const prevEnd = i ? lines[i - 1].end : 0;
-    if (l.t - prevEnd > 6) out.push({ gap: true, t: prevEnd, end: l.t, text: '', tokens: [], grammar: [] });
+    if (l.t - prevEnd > ((i ? lines[i - 1] : l).ct ? 10 : 6)) out.push({ gap: true, t: prevEnd, end: l.t, text: '', tokens: [], grammar: [] });
     out.push(l);
   });
   return out;
