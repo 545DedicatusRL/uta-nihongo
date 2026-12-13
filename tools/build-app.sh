@@ -44,6 +44,8 @@ if [ "$ARCH" != "$HOST_ARCH" ]; then
 fi
 # 系统版本下限跟着打包进去的 node 走（node 自己要求的最低系统，比如 13.5）
 MIN_OS="$(otool -l "$NODE" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"; MIN_OS="${MIN_OS:-12.0}"
+# 外壳自己也有下限（用到了 macOS 11.3 才有的下载接口）：node 的下限比 12.0 还低时（比如 nvm 装的 node 是 11.0）按 12.0 算，不然编译不过
+[ "$(printf '%s\n12.0\n' "$MIN_OS" | sort -V | head -1)" = 12.0 ] || MIN_OS=12.0
 
 echo "· 依赖"
 [ -d node_modules ] || npm install --omit=dev --no-audit --no-fund
