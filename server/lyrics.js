@@ -246,7 +246,8 @@ export async function findCandidates(track, manualQuery) {
 
 // ---------------- 解析 ----------------
 const TIME_TAG = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
-const META_LINE = /^(作词|作曲|编曲|作詞|編曲|制作人|词|曲|詞|歌|唄|演唱|原唱|翻唱|歌手|vocal|vocals|lyrics?|music|composer|arranger|producer|produced|mix|mixed|mixing|mastering|mastered|guitar|bass|drums|piano|keyboard|strings|chorus|混音|母带|录音|吉他|贝斯|鼓|和声|钢琴|弦乐|出品|监制|发行|企划|封面|调教|动画|绘|映像|pv|op|sp|翻译|歌词贡献者|翻译贡献者)[^:：]{0,24}[:：]/i;
+// 冒号除了「:」「：」还有人用「∶」（比号）之类的
+const META_LINE = /^(作词|作曲|编曲|作詞|編曲|制作人|词|曲|詞|歌|唄|演唱|原唱|翻唱|歌手|vocal|vocals|lyrics?|music|composer|composed|arranger|arranged|arrangement|written|producer|produced?|recorded|recording|programming|mix|mixed|mixing|mastering|mastered|guitar|bass|drums|piano|keyboard|strings|chorus|混音|母带|录音|吉他|贝斯|鼓|和声|钢琴|弦乐|出品|监制|发行|企划|封面|调教|动画|绘|映像|pv|op|sp|翻译|填词|原曲|歌词贡献者|翻译贡献者)[^:：∶︰﹕]{0,24}[:：∶︰﹕]/i;
 
 function parseLRC(text) {
   const out = [];
@@ -283,22 +284,45 @@ function parseYRC(text) {
   return out;
 }
 
-// 开头那行「歌名 - 歌手」不是歌词，去掉（buildLines 里只去掉了没有翻译的；这里补上带翻译的——翻译那行也是「歌名 - 歌手」的样子）。
-// 认法：第一行，中间有「 - 」，并且
-//   · 横线两边有一边正好是这首歌的歌名或歌手（cand 里的），在开头 5 秒以内；或者
-//   · 对不上名字（歌词源里写的是别的语言的歌名），但就在最开头（1.5 秒以内），而且没有翻译、或者翻译也是「… - …」、
-//     或者「翻译」其实是一句版权声明（QQ 音乐的歌词常这样：歌名 - 歌手 ｜ TME享有本翻译作品的著作权）
-// 不改缓存文件：读缓存时也过一遍，以前存下来的歌词一样生效
+// 歌词里不是歌词的那几行，去掉。buildLines 里已经去了一部分；这里是读缓存时也过一遍的那一道，以前存下来的歌词一样生效，不改缓存文件。
+//
+// 一、制作信息（「歌：…」「作曲∶…」）：见 META_LINE。
+//
+// 二、开头的歌名行。两种样子：
+//   「歌名 - 歌手」——第一行，中间有「 - 」，并且
+//     · 横线两边有一边正好是这首歌的歌名或歌手（cand 里的），在开头 5 秒以内；或者
+//     · 对不上名字（歌词源里写的是别的语言的歌名），但就在最开头（1.5 秒以内），而且没有翻译、或者翻译也是「… - …」、
+//       或者「翻译」其实是一句版权声明（QQ 音乐的歌词常这样：歌名 - 歌手 ｜ TME享有本翻译作品的著作权）
+//   「歌名」——第一行整行包在括号里（「」『』《》【】之类），里面正好是这首歌的歌名，在开头 5 秒以内。
+//     只看括号不行：开头第一句就是带引号的台词的歌很多（「死にたいなんて言うなよ。」），所以一定要对得上歌名
+//
+// 三、结尾的「おわり」「-END-」「【 終わり 】」：最后一行，去掉符号以后就是这么一个词，没有翻译、或者翻译也是「完」「END」之类
 const TITLE_DASH = /\s[-–—]\s/;
 const TITLE_NOTICE = /著作[权權]|版[权權]|翻[译譯]由|歌[词詞]贡献|翻[译譯]贡献/;
-const titleKey = (s) => String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-export function dropTitleLine(lines, cand) {
-  const l = Array.isArray(lines) && lines.length > 3 ? lines[0] : null;
-  if (!l || !TITLE_DASH.test(l.text || '')) return lines;
-  const parts = l.text.split(TITLE_DASH).map(titleKey).filter((p) => p.length >= 2);
-  const names = [cand?.title, ...(cand?.artists || [])].map(titleKey).filter((n) => n.length >= 2);
-  const named = names.some((n) => parts.some((p) => p === n || p.includes(n) || n.includes(p)));
-  if (named ? l.t < 5 : l.t < 1.5 && (!l.zh || TITLE_DASH.test(l.zh) || TITLE_NOTICE.test(l.zh))) lines.shift();
+const TITLE_WRAP = /^\s*[「『《【〈〔［\[]\s*(.+?)\s*[」』》】〉〕］\]]\s*$/;
+const END_WORD = /^(おわり|終わり|終り|おしまい|終|终|完|end|theend|fin)$/;
+const END_ZH = /^(おわり|終わり|終|终|完|结束|結束|完结|完結|end|theend|fin)$/;
+const titleKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+const endKey = (s) => titleKey(s).replace(/^ー+|ー+$/g, ''); // 「ーおわりー」：长音符算字母，上面去不掉
+function isTitleLine(l, cand) {
+  const text = l.text || '';
+  if (TITLE_DASH.test(text)) {
+    const parts = text.split(TITLE_DASH).map(titleKey).filter((p) => p.length >= 2);
+    const names = [cand?.title, ...(cand?.artists || [])].map(titleKey).filter((n) => n.length >= 2);
+    const named = names.some((n) => parts.some((p) => p === n || p.includes(n) || n.includes(p)));
+    return named ? l.t < 5 : l.t < 1.5 && (!l.zh || TITLE_DASH.test(l.zh) || TITLE_NOTICE.test(l.zh));
+  }
+  const inner = titleKey((TITLE_WRAP.exec(text) || [])[1]);
+  if (!inner || l.t >= 5) return false;
+  // 歌名后面常带着版本说明（「映画 (コンテ …)」），歌词里那行只写前半截
+  return [cand?.title, cleanTitle(cand?.title)].map(titleKey).some((n) => n && (n === inner || (inner.length >= 2 && n.startsWith(inner))));
+}
+export function dropExtraLines(lines, cand) {
+  if (!Array.isArray(lines) || lines.length <= 3) return lines;
+  for (let i = lines.length - 1; i >= 0; i--) if (META_LINE.test(lines[i].text || '')) lines.splice(i, 1);
+  for (let n = 0; n < 2 && lines.length > 3 && isTitleLine(lines[0], cand); n++) lines.shift();
+  const last = lines.length > 3 ? lines[lines.length - 1] : null;
+  if (last && END_WORD.test(endKey(last.text)) && (!last.zh || END_ZH.test(endKey(last.zh)))) lines.pop();
   return lines;
 }
 
@@ -413,10 +437,10 @@ export async function fetchLyrics(cand, refresh = false) {
   const file = `lyrics/${cand.source}-${safeName(cand.id)}.json`;
   if (!refresh) {
     const hit = readJSON(file, null);
-    if (hit) { dropTitleLine(hit.lines, cand); return hit; }
+    if (hit) { dropExtraLines(hit.lines, cand); return hit; }
   }
   const data = cand.source === 'qq' ? await fetchQQ(cand.id, cand.songId) : await fetchNetease(cand.id);
-  dropTitleLine(data.lines, cand);
+  dropExtraLines(data.lines, cand);
   const text = data.lines.map((l) => l.text).join('');
   data.flags = {
     lines: data.lines.length,
