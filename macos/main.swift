@@ -132,6 +132,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func applicationDidFinishLaunching(_ note: Notification) {
     buildMenu()
     let config = WKWebViewConfiguration()
+    // 高刷新率的屏幕（120Hz 的 MacBook Pro 等）上跟着屏幕的刷新率画：WebKit 默认把页面里的动画限制在 60 帧左右，
+    // 歌词滚动、逐字填色都是页面自己一帧一帧画的，同一台机器上就比 Chrome 里（跟着屏幕走）显得卡。
+    // 这个开关没有公开的接口，按名字找；找不到（系统版本不同）就算了，照旧 60 帧
+    let listSel = NSSelectorFromString("_features"), setSel = NSSelectorFromString("_setEnabled:forFeature:")
+    if WKPreferences.responds(to: listSel), config.preferences.responds(to: setSel),
+       let feats = (WKPreferences.self as AnyObject).perform(listSel)?.takeUnretainedValue() as? [NSObject] {
+      typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+      let set = unsafeBitCast(config.preferences.method(for: setSel), to: SetFeature.self)
+      for f in feats where (f.value(forKey: "key") as? String) == "PreferPageRenderingUpdatesNear60FPSEnabled" { set(config.preferences, setSel, false, f) }
+    }
     config.websiteDataStore = .default() // 界面偏好存在 localStorage 里，要留下来
     config.userContentController.addUserScript(WKUserScript(source: DRAG_SCRIPT, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     config.userContentController.add(self, name: "uta")

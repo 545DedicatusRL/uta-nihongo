@@ -189,14 +189,15 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .mac-app :is(#app, #morph-ghost):not(.dict-mode):not(.edit-mode) #scroll:not(.free) .line:not(.active):not(.co):not(.gap) { color: rgba(255, 255, 255, .01); text-shadow: 0 0 var(--bl) var(--fg-2), 0 0 var(--bl) var(--fg-3); }
 /* 字的颜色不能是全透明：WebKit 遇到全透明的字连阴影一起不画，所以留 1% */
 /* 换样式的动画里，原来那页歌词会抄一份（#morph-ghost）盖在原处慢慢淡出：那一份也得是虚的，不然清楚的旧歌词和大字叠在一起 */
-/* 滚动歌词在 Mac App 里统一用系统字体（英文、数字是 SF，假名、汉字落到系统给的 Hiragino，和别处看起来一样）：
-   「Uta JP」（见文件开头，日文字、日文标点走 Hiragino 的那个本地字体）在 WebKit 里配上文字阴影画不出来，虚化的行整行看不见
-   （实测过：换字重、调透明度、去掉 inline-block、去掉 background-clip 都不行）。只给虚化的行换字体又会在唱到时跳一下，所以每一行都用同一套。
-   但系统字体排在前面，省略号、破折号、弯引号、☆♪ 这些符号就归了 SF，成了英文排版的样子（窄、省略号沉在底下）。
-   所以这些符号单独指回日文字体：app.js 的 jpHTML 给它们加了 pj 这个 class，这里直接点名用 Hiragino
-   （直接点名的系统字体没有上面那个问题，虚化时照样画得出来） */
-.mac-app :is(#app, #morph-ghost) #scroll .line .jp { font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; }
-.mac-app :is(#app, #morph-ghost) #scroll .line .jp .pj { font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif; }
+/* 滚动歌词在 Mac App 里不用「Uta JP」（见文件开头，日文字、日文标点走 Hiragino 的那个本地字体）：它在 WebKit 里配上文字阴影画不出来，
+   虚化的行整行看不见（实测过：换字重、调透明度、去掉 inline-block、去掉 background-clip 都不行）。
+   只给虚化的行换字体又会在唱到时跳一下，所以每一行都用同一套：直接点名用 Hiragino（直接点名的系统字体没有那个问题，虚化时照样画得出来），
+   和大字、浏览器里是同一个字体、同一个粗细，切换样式时字不会变。
+   不能把系统字体（system-ui）排在前面让它自己去找日文字：系统语言不是日文的 Mac 上，它给假名、汉字配的是苹方之类的字体，
+   比 Hiragino 细，汉字也是中文的写法。
+   英文、数字、半角空格不归日文字体管，单独指回系统字体（SF），和别处一样：app.js 的 jpHTML 给这些字加了 la 这个 class */
+.mac-app :is(#app, #morph-ghost) #scroll .line .jp { font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif; }
+.mac-app :is(#app, #morph-ghost) #scroll .line .jp .la { font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; }
 .mac-app #scroll .line .ann { color: var(--fg); text-shadow: none; } /* 标注卡片不虚化 */
 .line.active .ann { animation: ann-in .5s .12s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes ann-in { from { opacity: 0; transform: translateY(6px); } }

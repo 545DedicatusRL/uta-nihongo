@@ -542,6 +542,8 @@ let holdTail = [];
 // ---------------- 渲染歌词 ----------------
 // 西文字体里也有、但日文里要按日文排版（居中、占一格）的符号：一般标点（‐—…“”‘’•※ 等）和各种符号（→☆★♪♡ 等）
 const PUNCT_JA = /[\u2010-\u205E\u2100-\u27BF]/;
+// 日文字体（style.css 开头的 Uta JP）管的字：日文标点、符号、假名、汉字、全角字符。不在这里面的（英文、数字、半角空格…）归系统字体
+const JA_FONT = /[\u2010-\u205E\u2100-\u27BF\u3000-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE10-\uFE1F\uFE30-\uFE4F\uFF00-\uFFEF]|[\uD840-\uD87E][\uDC00-\uDFFF]/;
 function jpHTML(line, li) {
   if (line.gap) return '<span class="dots"><span class="dots-g"><i></i><i></i><i></i></span></span>';
   let html = '';
@@ -573,8 +575,9 @@ function jpHTML(line, li) {
       }
       else for (const ch of seg.t) {
         const tm = !ruby && line.ct?.[ci];
-        // pj：省略号、破折号、弯引号、☆♪ 这类符号。Mac App 的滚动歌词用系统字体，这些符号要单独指回日文字体（见 style.css 的 .pj）
-        chars += `<span class="ch${tm ? ' fu' : ''}${PUNCT_JA.test(ch) ? ' pj' : ''}" data-c="${ci}"${tm ? unit(tm[0], tm[1], ci) : ''}>${esc(ch)}</span>`;
+        // la：英文、数字这些不归日文字体管的字。Mac App 的滚动歌词直接点名用 Hiragino，这些字要单独指回系统字体（见 style.css 的 .la）
+        // pj：省略号、破折号、弯引号、☆♪ 这类符号（整行用系统字体的地方靠它把这些符号指回日文字体）
+        chars += `<span class="ch${tm ? ' fu' : ''}${PUNCT_JA.test(ch) ? ' pj' : ''}${JA_FONT.test(ch) ? '' : ' la'}" data-c="${ci}"${tm ? unit(tm[0], tm[1], ci) : ''}>${esc(ch)}</span>`;
         ci += ch.length;
       }
       const whole = ruby && !parts && line.ct?.[c0] ? unit(line.ct[c0][0], (line.ct[ci - 1] || line.ct[c0])[1], c0) : '';
