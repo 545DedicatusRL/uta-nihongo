@@ -31,7 +31,10 @@ const music = PLAYERS[PLAYER];
 // 版本信息：电脑上可能有不止一份程序，界面和启动脚本靠它分辨正在运行的是哪一份
 function readVersion() {
   try {
-    const git = (...args) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // Mac App 里不问 git：App 包不是代码仓库。包要是正好放在某个仓库的文件夹里面（比如本机打包出来的 dist/），git 会一路往上找到那个仓库，
+    // 而 App 去读「文稿」里包以外的文件要先过系统的授权询问——没人点的话 git 就一直等着，服务起不来。直接用 package.json 里的版本号
+    if (process.env.UTA_APP) throw new Error('app');
+    const git = (...args) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
     const tags = git('tag', '--points-at', 'HEAD').split('\n').filter(Boolean).join(' '); // 打在这个版本上的标记（v1.0.0、ob-…）
     return git('log', '-1', '--format=%h · %cs') + (tags ? ` · ${tags}` : '');
   } catch {
