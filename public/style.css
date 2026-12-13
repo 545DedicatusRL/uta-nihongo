@@ -185,7 +185,11 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
    App 里换个办法做出同样的虚化：字本身透明，只留一层模糊的文字阴影（text-shadow），离当前句越远阴影越散。
    阴影是画在这一行自己的内容里的，不另开图层，也就没有那条线（mac-app 这个 class 由 App 外壳加在 <html> 上） */
 .mac-app .line { filter: none; --bl: calc(.8px + min(var(--d, 0), 5) * 1.5px);
-  transition: opacity .6s ease, color .45s ease, text-shadow .6s ease, transform var(--spring-ms, .65s) var(--spring, cubic-bezier(.2, .9, .25, 1)), background .2s; }
+  transition: opacity .6s ease, color .45s ease, transform var(--spring-ms, .65s) var(--spring, cubic-bezier(.2, .9, .25, 1)), background .2s; }
+/* 阴影的渐变只给「正在变成当前句」的那一行（阴影慢慢收拢成清楚的字）。别的行每换一句虚化程度都会变一档，
+   要是也做渐变，那 0.6 秒里每一帧都得把所有行的模糊阴影重画一遍，WebKit 里这是在主线程上画的，换句那一下就掉帧；
+   所以别的行直接换到新的那一档（它们同时在滚动，看不出是跳过去的） */
+.mac-app .line.active, .mac-app .line.co { transition: opacity .6s ease, color .45s ease, text-shadow .6s ease, transform var(--spring-ms, .65s) var(--spring, cubic-bezier(.2, .9, .25, 1)), background .2s; }
 .mac-app :is(#app, #morph-ghost):not(.dict-mode):not(.edit-mode) #scroll:not(.free) .line:not(.active):not(.co):not(.gap) { color: rgba(255, 255, 255, .01); text-shadow: 0 0 var(--bl) var(--fg-2), 0 0 var(--bl) var(--fg-3); }
 /* 字的颜色不能是全透明：WebKit 遇到全透明的字连阴影一起不画，所以留 1% */
 /* 换样式的动画里，原来那页歌词会抄一份（#morph-ghost）盖在原处慢慢淡出：那一份也得是虚的，不然清楚的旧歌词和大字叠在一起 */
