@@ -1193,8 +1193,12 @@ input[type=checkbox]:checked::before { background: #2a2635; box-shadow: 0 2px 5p
 html.mini, html.mini body { background: transparent; }
 html.mini body > :not(#app), html.mini #app > :not(#stage), html.mini #stage > :not(#ktv), html.mini #k-scene { display: none !important; }
 html.mini #stage { display: block; position: fixed; inset: 0; padding: 0; margin: 0; }
-/* 鼠标移到小窗上（html.hover，由外壳加）：垫一层半透明的底、描一圈边，看得出小窗有多大、好拖好调 */
+/* 歌词背景（html.veil，由外壳加；长按小窗上的锁开关）：一直垫着一层深色的半透明底。
+   这种颜色压在浅色的东西上是一块看得见的灰底，压在深色的东西上几乎看不出来——
+   不用知道底下是什么，效果上就是「底下是白的才有框」。不描边：描的那圈白线在深色背景上反而显眼
+   鼠标移到小窗上（html.hover，也是外壳加的）：垫同样的底、再描一圈边，看得出小窗有多大、好拖好调 */
 html.mini #ktv { display: block; position: absolute; inset: 0; border-radius: 16px; transition: background-color .25s ease, box-shadow .25s ease; }
+html.mini.veil #ktv { background-color: rgba(22, 20, 30, .52); }
 html.mini.hover #ktv { background-color: rgba(22, 20, 30, .52); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
 /* 两行连同翻译、罗马音正好排满小窗的高：除数 = 两行加起来有多少个 --ks 那么高（开着的东西越多，字越小） */
 html.mini #k-lines { --ks: min(5.6vw, 100vh / 5.9); top: 0; bottom: 0; padding: 0 3vw; justify-content: center; gap: 0; translate: none; animation: none; }

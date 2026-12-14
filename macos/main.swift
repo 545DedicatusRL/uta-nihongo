@@ -152,6 +152,30 @@ final class MiniBarPanel: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 }
+// 能分清「点一下」和「按住不放」的按钮：点一下照常（松手时触发 action）；按住满 holdSeconds 触发 onHold，松手时不再算点击。
+// 小窗上的锁用它：点 = 锁定 / 解锁，长按 = 开 / 关歌词的背景
+final class HoldButton: NSButton {
+  var onHold: (() -> Void)?
+  var holdSeconds: TimeInterval = 0.45
+  override func mouseDown(with event: NSEvent) {
+    guard let win = window else { return super.mouseDown(with: event) }
+    highlight(true)
+    var held = false
+    let deadline = Date().addingTimeInterval(holdSeconds)
+    while true {
+      // 等松手；还没算长按时最多等到 deadline
+      guard let ev = win.nextEvent(matching: [.leftMouseUp], until: held ? .distantFuture : deadline, inMode: .eventTracking, dequeue: true) else {
+        held = true
+        highlight(false)
+        onHold?()
+        continue
+      }
+      highlight(false)
+      if !held, bounds.contains(convert(ev.locationInWindow, from: nil)) { sendAction(action, to: target) }
+      break
+    }
+  }
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
   var window: DragWindow!
@@ -162,6 +186,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   var miniWeb: WKWebView?
   var miniBar: MiniBarPanel?
   var miniLockButton: NSButton?
+  var miniVeilItem: NSMenuItem?
+  // 歌词背景：小窗里一直垫着一层深色的半透明底。它压在浅色的东西上是一块看得见的灰底（白底上字才舒服），
+  // 压在深色的东西上几乎看不出来——不用去看底下是什么（那要「屏幕录制」权限），效果上就是「浅色背景才有框」。
+  // 不想要可以关：长按小窗上的锁，或者菜单「窗口 → 小窗歌词背景」。记在偏好里，默认开
+  var miniVeil = UserDefaults.standard.object(forKey: "miniVeil") as? Bool ?? true
+  var miniPeekUntil = Date.distantPast // 这个时刻之前不画鼠标悬停时的那圈轮廓：刚切了背景，让人看一眼平时的样子
   var miniItem: NSMenuItem?
   var miniLockItem: NSMenuItem?
   var miniTimer: Timer?
@@ -345,6 +375,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   // ---------- 小窗歌词 ----------
   @objc func toggleMini() { if let m = mini, m.isVisible { showMain() } else { openMini() } }
   @objc func toggleMiniLock() { if let m = mini, m.isVisible { setMiniLocked(!miniLocked) } }
+  @objc func toggleMiniVeil() {
+    miniVeil.toggle()
+    UserDefaults.standard.set(miniVeil, forKey: "miniVeil")
+    // 这时鼠标多半就在小窗上（刚按完锁），悬停的那层底和轮廓会盖住变化：先撤掉一会儿，看得到切完以后平时的样子
+    miniPeekUntil = Date().addingTimeInterval(1.6)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.65) { [weak self] in self?.applyMiniClasses() }
+    styleMiniLock()
+    applyMiniClasses()
+  }
   @objc func closeMiniOnly() { closeMini() } // 小窗上的 ×：只关小窗。主窗口这时是关着的，App 留在后台，点程序坞图标回来
   // 打开主窗口（顺带关掉小窗：两个不同时开着）
   @objc func showMain() {
@@ -399,12 +438,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     miniLocked = on
     mini?.ignoresMouseEvents = on
     miniLockItem?.state = on ? .on : .off
-    if let b = miniLockButton {
-      b.image = NSImage(systemSymbolName: on ? "lock.fill" : "lock.open.fill", accessibilityDescription: nil)
-      b.contentTintColor = on ? .systemYellow : .white
-      b.toolTip = on ? "已锁定（鼠标穿过歌词）。点一下解锁" : "锁定：鼠标穿过歌词，点得到下面的东西"
-    }
+    styleMiniLock()
     applyMiniClasses()
+  }
+  // 锁这个按钮一眼看得出两样东西：
+  //   锁没锁      —— 开着的锁（白）/ 合上的锁（黄）
+  //   有没有背景  —— 锁的后面垫着一块圆角的底 / 光一个锁。歌词后面有底，锁后面就有底
+  func styleMiniLock() {
+    guard let b = miniLockButton else { return }
+    b.image = NSImage(systemSymbolName: miniLocked ? "lock.fill" : "lock.open.fill", accessibilityDescription: nil)
+    b.contentTintColor = miniLocked ? .systemYellow : .white
+    b.layer?.backgroundColor = miniVeil ? NSColor(white: 1, alpha: 0.26).cgColor : NSColor.clear.cgColor
+    b.toolTip = (miniLocked ? "已锁定（鼠标穿过歌词）。点一下解锁" : "点一下锁定：鼠标穿过歌词，点得到下面的东西")
+      + "\n长按：" + (miniVeil ? "关掉歌词的背景（现在开着）" : "打开歌词的背景（现在关着）")
+    miniVeilItem?.state = miniVeil ? .on : .off
   }
   // 鼠标在不在小窗上：自己每 0.1 秒看一眼鼠标的位置。不靠窗口的鼠标事件——锁定以后小窗收不到任何鼠标事件
   func pollMiniHover() {
@@ -418,9 +465,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.2; miniBar?.animator().alphaValue = on ? 1 : 0 }
     applyMiniClasses()
   }
-  // 告诉小窗里的页面要不要垫底色、描边（html.hover）：鼠标在小窗上而且没锁定时才要（锁定了拖不了，只亮按钮）
+  // 告诉小窗里的页面两件事（见 style.css 的 html.mini）：
+  //   hover —— 垫底色、描一圈边：鼠标在小窗上而且没锁定时才要（锁定了拖不了，只亮按钮）
+  //   veil  —— 歌词背景开着：一直垫着那层深色的底（不描边）
   func applyMiniClasses() {
-    miniWeb?.evaluateJavaScript("document.documentElement.classList.toggle('hover', \(miniHover && !miniLocked))", completionHandler: nil)
+    let hover = miniHover && !miniLocked && Date() >= miniPeekUntil
+    miniWeb?.evaluateJavaScript("document.documentElement.classList.toggle('hover', \(hover)); document.documentElement.classList.toggle('veil', \(miniVeil))", completionHandler: nil)
   }
   func placeMiniBar() {
     guard let panel = mini, let bar = miniBar else { return }
@@ -474,13 +524,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     pill.wantsLayer = true
     pill.layer?.backgroundColor = NSColor(white: 0, alpha: 0.62).cgColor
     pill.layer?.cornerRadius = 14
-    let lock = button("lock.open.fill", "", #selector(toggleMiniLock), 8)
+    // 锁：点一下锁定 / 解锁，长按开 / 关歌词背景（样子见 styleMiniLock）
+    let lock = HoldButton(image: NSImage(systemSymbolName: "lock.open.fill", accessibilityDescription: nil) ?? NSImage(), target: self, action: #selector(toggleMiniLock))
+    lock.isBordered = false
+    lock.frame = NSRect(x: 7, y: 3, width: 28, height: 22)
+    lock.wantsLayer = true
+    lock.layer?.cornerRadius = 7
+    lock.onHold = { [weak self] in self?.toggleMiniVeil() }
     pill.addSubview(lock)
     pill.addSubview(button("macwindow", "回到主窗口（小窗关掉）", #selector(showMain), 36))
     pill.addSubview(button("xmark", "关闭小窗歌词（App 留在后台，点程序坞图标回来）", #selector(closeMiniOnly), 64))
     bar.contentView = pill
 
     mini = panel; miniWeb = w; miniBar = bar; miniLockButton = lock
+    styleMiniLock()
     let nc = NotificationCenter.default
     nc.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in self?.placeMiniBar() }
   }
@@ -558,12 +615,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     let mainItem = item("主窗口", #selector(showMain), "0"); mainItem.target = self
     let miniToggle = item("小窗歌词", #selector(toggleMini), "l", [.command, .shift]); miniToggle.target = self
     let miniLock = item("锁定小窗歌词（鼠标穿过）", #selector(toggleMiniLock), "l", [.command, .option]); miniLock.target = self
-    miniItem = miniToggle; miniLockItem = miniLock
+    let miniVeilMenu = item("小窗歌词背景（浅色背景上垫一层底）", #selector(toggleMiniVeil), ""); miniVeilMenu.target = self
+    miniVeilMenu.state = miniVeil ? .on : .off
+    miniItem = miniToggle; miniLockItem = miniLock; miniVeilItem = miniVeilMenu
     sub("窗口", [
       item("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
       item("关闭", #selector(NSWindow.performClose(_:)), "w"),
       .separator(),
-      mainItem, miniToggle, miniLock,
+      mainItem, miniToggle, miniLock, miniVeilMenu,
     ])
     NSApp.mainMenu = main
   }
