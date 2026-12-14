@@ -1,5 +1,212 @@
-/* iOS 版另加的样式（只有 App 里会载入，见 inject.html）。
-   界面铺满整块屏幕，背景伸到刘海和底部横条下面；内容让开这些地方 */
-#app { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* iOS 版另加的样式（只有 iOS 版会载入，见 inject.html）。所有规则都以 html.ios 开头，好盖过 style.css 里的同名规则。
+   三种情形：通用 / 手机竖着拿（宽 ≤ 760 且竖屏）/ 手机横着拿（横屏且高 ≤ 500）。平板、横屏的大屏走电脑上的排版。 */
+
+/* ================= 通用 ================= */
+/* 界面铺满整块屏幕，背景伸到刘海和底部横条下面；内容让开这些地方。键盘弹出来时（--kb，见 ios.js）整个界面缩到键盘上面 */
+html.ios #app { box-sizing: border-box; height: calc(100% - var(--kb, 0px)); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 /* 长按文字时不弹系统的放大镜 / 菜单，点按钮时不闪灰块 */
-html { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html.ios { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+/* 没有红黄绿按钮要让（mac-app 这个 class 在 iOS 上也加了，为的是用它那套不带模糊滤镜的画法，见 pre.js） */
+html.ios #topbar { padding-left: 16px; padding-top: 12px; }
+
+/* 滚动歌词上下的留白加起来可能比歌词区还高（记词栏出来了、屏幕上下被刘海和横条占掉一截），
+   那时滚动框会被撑出歌词区、盖到下面的播放区上：超出的部分裁掉。
+   留白本身是固定的，不跟着歌词区的高矮变——跟着变的话，播放区一收一放歌词就整个挪一下，正在翻的时候像被猛推了一把 */
+html.ios #lyrics { overflow: hidden; }
+html.ios #scroll { padding-top: 26vh; padding-bottom: 46vh; }
+
+/* 大字：一句连同翻译和标注放不下时，依次：标注卡片缩小（f-compact）→ 不显示上一句 / 下一句（f-tight）→ 整句按比例缩小（--fk）。
+   都由 ios.js 量出来。--fk 写在 <html> 上：换样式的动画里飞的那一份在大字区外面，也要用同一个比例 */
+html.ios .f-cur .jp { font-size: calc(clamp(34px, 5.4vw, 88px) * var(--fk, 1)); }
+html.ios #focus.f-tight .f-prev, html.ios #focus.f-tight .f-next { display: none; }
+html.ios #focus.f-compact .f-ann { gap: 6px; }
+html.ios #focus.f-compact .f-ann .chip { font-size: 12.5px; padding: 3px 9px; }
+html.ios #focus.f-compact .f-ann .chip b { font-size: 13.5px; }
+html.ios #focus.f-compact .f-ann .chip .rd { font-size: 12px; }
+/* 滚动样式下大字区也照常排着，只是看不见、点不到：这样换句时就能提前量好这一句在大字里该多大，
+   切过去的那一刻已经是对的（不然动画按没量过的尺寸飞，落地后再变一次）。
+   它得和切过去以后一样大：横屏时大字区 = 整个舞台去掉底下那条播放区（--fbar，ios.js 在大字样式下量到的） */
+html.ios .view-apple #focus { display: grid; visibility: hidden; pointer-events: none; position: absolute; left: 0; right: 0; top: 0; bottom: var(--fbar, 78px); }
+/* 大字区里的东西不许比大字区宽（不然一个长文节会把整块撑出屏幕，量也量不出来） */
+html.ios #focus { grid-template-columns: minmax(0, 1fr); }
+html.ios #focus-inner { min-width: 0; }
+html.ios .f-cur { max-width: 100%; }
+html.ios .f-ann { width: 100%; max-width: 100%; }
+html.ios .f-ann .chip { max-width: 100%; box-sizing: border-box; min-width: 0; }
+html.ios .f-ann .chip .ds { min-width: 0; max-width: none; flex: 0 1 auto; } /* 释义太长时在卡片里截断，不把卡片撑出屏幕 */
+
+/* 换样式的动画里往滚动歌词飞的那一份：字体要和落地后那一句一样。
+   滚动歌词在这个网页内核里另外指定了字体（style.css 里 .mac-app … #scroll .line .jp 那两条，原因写在那里），
+   而飞的这一份是抄出来放在歌词框外面的，吃不到那两条——落地换成真的那句时字形一变，看上去像突然缩了一下。
+   这里照抄那两条（那边改了字体，这里要跟着改） */
+html.ios #morph-ghost > .line .jp { font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif; }
+html.ios #morph-ghost > .line .jp .la { font-family: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; }
+
+/* 设置窗口：不能左右拖；里面的字放不下就换行，不撑出窗口 */
+html.ios .modal { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+html.ios .modal-card { max-height: 100%; }
+html.ios .modal-body { overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; }
+html.ios .modal-body .form-row { flex-wrap: wrap; align-items: flex-start; }
+html.ios .modal-body .form-row > span:first-child { width: 5.6em; padding-top: 2px; }
+html.ios .modal-body .form-row > :not(:first-child) { min-width: 0; }
+/* 手机上用不着的几项不显示：快捷键、选播放器、选浏览器、退出程序、AI 讲解（iOS 版暂时没有） */
+html.ios .modal-body h3:has(+ #set-keys), html.ios #set-keys, html.ios #set-keys + .form-row,
+html.ios .modal-body .form-row:has(#set-player), html.ios .modal-body .form-row:has(#set-browser), html.ios .modal-body .form-row:has(#set-quit),
+html.ios .modal-body h3:has(#set-ai-toggle), html.ios #set-ai-body { display: none !important; }
+html.ios .modal-body .chk { white-space: normal; align-items: flex-start; line-height: 1.45; flex: 1 1 9em; min-width: 0; }
+html.ios .modal-body .chk input { flex: none; }
+html.ios .modal-body .form-row select, html.ios .modal-body .form-row input[type=text], html.ios .modal-body .form-row input[type=password] { min-width: 0; flex: 1 1 9em; }
+html.ios .popover { max-width: min(540px, calc(100vw - 24px)); }
+html.ios .popover .chk { white-space: normal; }
+
+/* ================= 手机竖着拿 ================= */
+@media (max-width: 760px) and (orientation: portrait) {
+  /* ---- 顶栏：一排放下，居中。「设置」只留图标；修改模式开着时按钮也不展开成长的那种 ---- */
+  html.ios #topbar { flex-wrap: nowrap; justify-content: center; gap: 8px; padding: 6px 12px 4px; }
+  html.ios #topbar .spacer { display: none; }
+  html.ios #topbar .pill, html.ios #topbar .group { flex: none; }
+  html.ios #topbar .pill { padding: 8px 14px; font-size: 14px; }
+  html.ios #topbar .seg-btn { padding: 6px 13px; font-size: 14px; }
+  html.ios #topbar #btn-menu { font-size: 0; gap: 0; padding: 9px 11px; }
+  html.ios #topbar #btn-menu svg { width: 18px; height: 18px; }
+  html.ios #btn-edit .ext { display: none; }
+
+  /* ---- 滚动歌词：字放大，和系统「音乐」的歌词差不多大 ---- */
+  html.ios #scroll { padding: 20vh 7% 58vh; }
+  /* 选择器里不写 #scroll：换样式的动画里飞的那一份是抄出来放在外面的，也得是这个字号，不然落地时会突然变大 / 变小 */
+  html.ios .line { padding: 14px 14px; }
+  html.ios .line .jp { font-size: clamp(26px, 7.2vw, 33px); line-height: 1.42; }
+  html.ios .line .zh { font-size: clamp(15px, 3.9vw, 18px); margin-top: 4px; }
+  html.ios .line .roma { font-size: 13px; }
+  html.ios .ann { gap: 7px; margin-top: 12px; }
+  html.ios .ann .chip { font-size: 15px; padding: 6px 12px; }
+  html.ios .ann .chip b { font-size: 16px; }
+  html.ios .ann .chip .rd { font-size: 14px; }
+  html.ios .f-ann .chip { font-size: 14px; padding: 5px 11px; }
+  html.ios .f-ann .chip b { font-size: 15px; }
+  html.ios .f-ann .chip .rd { font-size: 13px; }
+
+  /* ---- 大字 ---- */
+  html.ios #focus { padding-left: 6vw; padding-right: 6vw; }
+  html.ios #focus-inner { gap: 2.2vh; }
+  html.ios .f-cur .jp { font-size: calc(clamp(36px, 10.2vw, 48px) * var(--fk, 1)); line-height: 1.5; }
+  html.ios .f-cur .zh { font-size: clamp(17px, 4.4vw, 21px); margin-top: 1vh; }
+  html.ios .f-prev, html.ios .f-next { font-size: clamp(17px, 4.6vw, 21px); max-width: 92%; }
+  html.ios .f-ann { gap: 8px; }
+
+  /* ---- 歌词区、大字区铺满整个舞台；播放区是盖在它们下半截上面的一层，它收起、展开都不改歌词区的大小 ----
+     （以前播放区占着自己的一行，它一收一放歌词的滚动框就跟着变高变矮；手指正翻着歌词时滚动框变了大小，系统会把歌词猛推一下）
+     歌词在播放区上沿之前淡出（--bar = 播放区现在多高，ios.js 量的）；
+     大字的内容排在播放区展开时的上沿以上（--bar-full），播放区收起时它不跟着挪 */
+  html.ios #app #lyrics, html.ios #app #focus { grid-row: 1 / -1; grid-column: 1; }
+  html.ios .view-apple #focus { position: static; }
+  html.ios #scroll { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 calc(100% - var(--bar, 216px) - 96px), transparent calc(100% - var(--bar, 216px) + 4px));
+    mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 calc(100% - var(--bar, 216px) - 96px), transparent calc(100% - var(--bar, 216px) + 4px)); }
+  html.ios #focus { padding-bottom: var(--bar-full, 216px); }
+
+  /* ---- 底下的播放区：滚动、大字用同一套（封面 + 歌名一排，进度条一排，播放按钮一排）----
+     歌词往后翻时收起来，只留封面、歌名和进度条；往回翻、或者点一下它，再展开（见 ios.js） */
+  html.ios #app #player { grid-row: 2; grid-column: 1; z-index: 3; align-self: end; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 14px; padding: 12px 26px 6px; }
+  html.ios #app.view-focus.dict-mode #player { display: none; }
+  html.ios #app #art-wrap { width: 54px; border-radius: 9px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); transform: none; }
+  html.ios #app #art-empty { font-size: 22px; }
+  html.ios #app #meta { display: block; width: auto; margin: 0; }
+  html.ios #app #title { font-size: 17px; }
+  html.ios #app #artist { font-size: 14.5px; }
+  html.ios #app #transport { grid-column: 1 / -1; display: block; width: auto; margin: 16px 0 0; transition: margin .38s cubic-bezier(.3, .75, .2, 1); }
+  html.ios #app #progress { height: 20px; }
+  html.ios #app #times { grid-column: auto; font-size: 12px; margin-top: 3px; max-height: 24px; overflow: hidden; transition: max-height .38s cubic-bezier(.3, .75, .2, 1), opacity .25s, margin .38s; }
+  html.ios #app #src-badge { font-size: 11.5px; }
+  html.ios #app #controls { display: flex; grid-row: auto; justify-content: center; gap: 13%; margin: 10px 0 4px; max-height: 72px; overflow: hidden; transition: max-height .38s cubic-bezier(.3, .75, .2, 1), opacity .25s, margin .38s; }
+  html.ios #app #controls svg { transform: none; }
+  html.ios #app #controls button { padding: 10px; }
+  html.ios #app #controls button:hover { background: none; }
+  html.ios.bar-min #app #controls, html.ios.bar-min #app #times { max-height: 0; opacity: 0; margin-top: 0; margin-bottom: 0; pointer-events: none; }
+  html.ios.bar-min #app #transport { margin-top: 8px; }
+  html.ios .view-apple #status, html.ios #status { left: 0; }
+
+  /* ---- 记词模式：屏幕要分给歌词、播放区、记词栏三样，播放区收成一块小的玻璃板（封面、歌名、进度条、一排小按钮）---- */
+  html.ios #app.dict-mode #player { margin: 0 12px 8px; padding: 12px 16px 8px; border-radius: 24px; background: rgba(22, 20, 32, .46);
+    -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 26px rgba(0, 0, 0, .22); }
+  html.ios #app.dict-mode #art-wrap { width: 44px; }
+  html.ios #app.dict-mode #transport { margin-top: 10px; }
+  html.ios #app.dict-mode #times { max-height: 0; opacity: 0; margin: 0; }
+  html.ios #app.dict-mode #controls { margin: 2px 0 0; max-height: 46px; }
+  html.ios #app.dict-mode #controls svg { transform: scale(.8); }
+  html.ios #app.dict-mode #controls button { padding: 4px 10px; }
+  html.ios.bar-min #app.dict-mode #controls { max-height: 0; }
+
+  /* ---- 记词栏：单词、读音并排，释义占一整行，完成 / 取消并排；义项小药丸之间留出空 ---- */
+  html.ios #dictbar { margin: 0 12px 6px; padding: 14px 16px; gap: 10px; }
+  html.ios .db-hint { font-size: 14px; line-height: 1.55; }
+  html.ios .db-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 10px; align-items: end; }
+  html.ios .db-form label { min-width: 0; font-size: 12px; }
+  html.ios .db-form label.grow { grid-column: 1 / -1; min-width: 0; }
+  html.ios .db-form input { font-size: 16px; padding: 9px 12px; box-sizing: border-box; }
+  html.ios #db-word, html.ios #db-reading { width: 100%; }
+  html.ios .db-form .btn { padding: 10px 14px; font-size: 15px; text-align: center; }
+  html.ios .db-info { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 6px; line-height: 1.5; font-size: 14px; min-height: 0; max-height: 22vh; overflow-y: auto; }
+  html.ios .db-info:empty { display: none; }
+  html.ios .db-sense { margin-right: 0; line-height: 30px; padding: 0 12px; font-size: 14px; }
+  html.ios .db-info .lv { margin-right: 0; font-size: 11px; padding: 1px 6px; }
+  html.ios .db-opts { gap: 18px; font-size: 13.5px; flex-wrap: wrap; }
+}
+
+/* ================= 手机横着拿 ================= */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.ios #topbar { padding-top: 8px; padding-bottom: 2px; }
+
+  /* ---- 滚动：左边只放一张大封面和歌名，和系统「音乐」一样没有播放按钮。
+     歌词往回翻一下，歌词区底下浮出一块带玻璃底的播放条，过几秒自己收起，再往回翻再出来（见 ios.js）---- */
+  html.ios .view-apple #stage { grid-template-columns: minmax(240px, 40%) 1fr; }
+  html.ios .view-apple #player { padding: 0 3% 1vh 4%; }
+  html.ios .view-apple #art-wrap, html.ios .view-apple #meta { width: min(100%, 68vh); }
+  html.ios .view-apple #meta { margin-top: 2.4vh; }
+  html.ios .view-apple #title { font-size: 16px; }
+  html.ios .view-apple #artist { font-size: 14px; }
+  html.ios .view-apple #transport { position: absolute; z-index: 4; left: calc(40% + 2%); right: 3%; bottom: 8px; width: auto; margin: 0; padding: 8px 20px 8px 12px;
+    display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; border-radius: 24px; background: rgba(22, 20, 32, .5);
+    -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16), 0 10px 30px rgba(0, 0, 0, .28);
+    opacity: 0; transform: translateY(14px) scale(.98); pointer-events: none; transition: opacity .28s ease, transform .42s cubic-bezier(.3, .75, .2, 1); }
+  html.ios.bar-show .view-apple #transport { opacity: 1; transform: none; pointer-events: auto; }
+  html.ios .view-apple #controls { grid-row: 1 / 3; margin: 0; gap: 6px; }
+  html.ios .view-apple #controls svg { transform: scale(.74); }
+  html.ios .view-apple #controls button { padding: 4px 6px; }
+  html.ios .view-apple #times { grid-column: 2; }
+
+  /* ---- 设置菜单：屏幕矮，排成两栏、行距收紧，好一次看全 ---- */
+  html.ios #menu { display: grid; grid-template-columns: auto auto auto; grid-template-rows: repeat(5, auto); column-gap: 0; row-gap: 0; padding: 8px 10px; max-height: calc(100vh - 64px); overflow-y: auto; }
+  html.ios #menu .menu-sep { display: none; }
+  html.ios #menu .menu-item { padding: 6px 12px; }
+  html.ios #menu .menu-title { padding: 6px 12px 2px; }
+  /* 左栏：显示；右栏：歌词。各放各的格子 */
+  html.ios #menu > div:nth-of-type(1) { grid-area: 1 / 1; }
+  html.ios #menu > [data-toggle=furi] { grid-area: 2 / 1; }
+  html.ios #menu > [data-toggle=zh] { grid-area: 3 / 1; }
+  html.ios #menu > [data-toggle=roma] { grid-area: 4 / 1; }
+  html.ios #menu > [data-toggle=ann] { grid-area: 5 / 1 / 6 / 4; justify-self: start; } /* 这一项最长，占到右栏底下去，不把左栏撑宽 */
+  html.ios #menu > div:nth-of-type(3) { grid-area: 1 / 3; text-align: right; }
+  html.ios #menu > #btn-offset { grid-area: 2 / 3; }
+  html.ios #menu > #btn-source { grid-area: 3 / 3; }
+  html.ios #menu > #btn-settings { grid-area: 4 / 3; }
+  /* 右栏这几项没有对勾，不留对勾的位置，字靠右 */
+  html.ios #menu > :is(#btn-offset, #btn-source, #btn-settings) { justify-content: flex-end; text-align: right; }
+  html.ios #menu > :is(#btn-offset, #btn-source, #btn-settings) .ck { display: none; }
+  html.ios #menu > #btn-offset .kbd { order: -1; margin: 0 4px 0 0; }
+  /* 两栏中间的竖线：从「假名」那一行到「罗马音」那一行，不往下伸到最长的那一项里 */
+  html.ios #menu::before { content: ""; grid-area: 2 / 2 / 5 / 3; width: 1px; margin: 7px 8px; background: var(--lg-line, rgba(255, 255, 255, .16)); }
+
+  html.ios .modal-card { border-radius: 24px; }
+  html.ios .modal-card .drawer-head { padding: 12px 18px 6px 22px; }
+}
+
+/* 按住能长按的东西（修改模式里的标注卡片、横屏时的「大字」按钮）时缩一点，表示「按着呢」 */
+html.ios .lp { transform: scale(.93); transition: transform .35s cubic-bezier(.3, .75, .2, 1); }
+
+/* KTV 样式（手机横屏才进得来）：屏幕矮，封面和两行歌词都收小一点、封面往上挪，不然歌词压在封面上 */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.ios #k-rig { --cs: min(34vh, 26vw); }
+  html.ios #k-stack { top: 27%; }
+  html.ios #k-lines { --ks: clamp(24px, 3.5vw, 38px); bottom: 1vh; gap: 0; padding: 0 4.5vw; }
+  html.ios .k-line .zh { font-size: 14px; }
+}

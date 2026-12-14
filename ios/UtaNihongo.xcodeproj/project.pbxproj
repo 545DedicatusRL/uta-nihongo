@@ -194,6 +194,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "唱歌学日语";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "用来知道「音乐」正在播哪首歌、播到哪里，好显示对应的歌词。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -222,6 +223,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "唱歌学日语";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "用来知道「音乐」正在播哪首歌、播到哪里，好显示对应的歌词。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

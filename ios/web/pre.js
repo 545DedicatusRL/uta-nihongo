@@ -22,6 +22,11 @@
   W.addEventListener('error', (e) => report(`error: ${e.message} @ ${e.filename}:${e.lineno}`));
   W.addEventListener('unhandledrejection', (e) => report(`unhandled: ${e.reason?.stack || e.reason}`));
 
+  // ios：iOS 版自己的样式都挂在这个 class 下面（ios.css）。
+  // mac-app：沿用 Mac App 那套「歌词不用模糊滤镜」的画法（style.css 里的 .mac-app …）——iOS 的网页内核和 Mac App 是同一个，
+  // 带模糊滤镜的图层边上同样会画出一条线。mac-full：没有红黄绿按钮，顶栏不用让位置
+  document.documentElement.classList.add('ios', 'mac-app', 'mac-full');
+
   // 界面铺到刘海和底部横条下面（留边在 ios.css 里），不让双指缩放整个页面
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('meta[name=viewport]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');

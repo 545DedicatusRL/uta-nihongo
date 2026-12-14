@@ -39,6 +39,7 @@ final class WebHost: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
         conf.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "uta")
         conf.allowsInlineMediaPlayback = true
+        Self.unlockFrameRate(conf.preferences)
         webView = WKWebView(frame: .zero, configuration: conf)
         webView.navigationDelegate = self
         webView.isOpaque = false
@@ -54,6 +55,22 @@ final class WebHost: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
             self?.webView.evaluateJavaScript("window.__utaPlayerState&&window.__utaPlayerState(\(json))", completionHandler: nil)
         }
         webView.load(URLRequest(url: Self.home))
+    }
+
+    /// 网页视图默认把页面的刷新（逐字填充、换句动画靠它）限制在每秒 60 次左右，在 120Hz 的屏幕上看着不够顺。
+    /// 这个限制是网页内核的一个内部开关，没有公开的设置项，只能按名字找到它关掉（找不到就算了，照旧 60）。
+    /// 另外还要在 Info.plist 里写上 CADisableMinimumFrameDurationOnPhone，iPhone 才肯给 App 高于 60 的刷新率。
+    private static func unlockFrameRate(_ prefs: WKPreferences) {
+        let list = Selector(("_features")), set = Selector(("_setEnabled:forFeature:"))
+        guard WKPreferences.responds(to: list), prefs.responds(to: set),
+              let features = (WKPreferences.self as AnyObject).perform(list)?.takeUnretainedValue() as? [NSObject] else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        guard let imp = prefs.method(for: set) else { return }
+        let call = unsafeBitCast(imp, to: Setter.self)
+        for f in features where (f.value(forKey: "key") as? String) == "PreferPageRenderingUpdatesNear60FPSEnabled" {
+            call(prefs, set, false, f)
+            NSLog("[uta] 已解除 60 帧的限制")
+        }
     }
 
     // MARK: - 地址 → 文件
