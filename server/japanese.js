@@ -4,6 +4,7 @@ import kuromoji from 'kuromoji';
 import { ROOT } from './store.js';
 import { matchGrammar } from './grammar.js';
 import { splitKanjiReading, knownKanjiReading, isStemReading, warmKanjiReadings } from './kanji-readings.js';
+import { cleanLine, finishClean } from './clean-lyrics.js';
 
 let tokenizerPromise = null;
 export function getTokenizer() {
@@ -288,7 +289,8 @@ function romaStillWins(tokenizer, tokens, ti, seg, romaji, asName) {
 // 把一行歌词变成正则：假名 → 固定罗马字，汉字 → 捕获组；与歌词源的罗马音对齐后，
 // 捕获组里就是「实际唱的读音」，和词典读音不一致、词典又认得这个读法时以罗马音为准。
 // dict: { tokenizer, text: 分词用的那一行（和原文一样长） }
-function correctWithRomaji(tokens, roma, dict = {}) {
+// skip：不参加对齐的词（括号读音里不显示的括号和假名，见 clean-lyrics.js——歌词源的罗马音多半不带这些）
+function correctWithRomaji(tokens, roma, dict = {}, skip = null) {
   const none = { n: 0, merges: [] };
   const src = normalizeSourceRomaji(roma);
   if (!src || src.length > 400) return none;
@@ -296,6 +298,7 @@ function correctWithRomaji(tokens, roma, dict = {}) {
   const parts = [];  // 正则片段；汉字组先占位
   let open = null;
   tokens.forEach((tok, ti) => {
+    if (skip?.(tok)) { open = null; return; }
     for (const seg of tok.segs) {
       if ([...seg.t].some(isKanji)) {
         if (!open) { open = []; groups.push(open); parts.push(open); }
@@ -360,6 +363,7 @@ function correctWithRomaji(tokens, roma, dict = {}) {
   for (const [seg, romaji, ti] of changes) { if (!byTok.has(ti)) byTok.set(ti, new Map()); byTok.get(ti).set(seg, romaji); }
   const verdict = new Map([...byTok].map(([ti, wanted]) => [ti, dictAgrees(dict.tokenizer, dict.text, tokens, ti, wanted)]));
   for (const [seg, romaji, ti] of changes) {
+    if (seg.src === 'paren') continue; // 歌词里用括号标了读音的：以括号为准
     const ok = verdict.get(ti);
     if ((ok === false || ok === 'name') && !romaStillWins(dict.tokenizer, tokens, ti, seg, romaji, ok === 'name')) continue;
     const kana = ok && ok !== 'name' ? ok.get(seg) : romajiToKana(romaji);
@@ -371,7 +375,7 @@ function correctWithRomaji(tokens, roma, dict = {}) {
     seg.src = 'roma';
     n++;
   }
-  return { n, merges };
+  return { n, merges, ok: true };
 }
 
 // 把 tokens[from..to] 合并成一个词；返回合并后的 token
@@ -472,7 +476,7 @@ function correctWithQQKana(tokens, list) {
       const covered = inside.reduce((a, e) => a + e.n, 0);
       if (!inside.length || covered !== seg.t.length) continue;
       const r = inside.map((e) => e.r).join('');
-      if (r && r !== seg.r) { if (seg.r) seg.auto = seg.r; seg.r = r; seg.src = 'qq'; n++; }
+      if (r && r !== seg.r && seg.src !== 'paren') { if (seg.r) seg.auto = seg.r; seg.r = r; seg.src = 'qq'; n++; }
     }
   }
   return n;
@@ -869,9 +873,7 @@ export async function analyzeLyrics(lines, opts = {}) {
   const userDict = opts.userDict || {};
   const stats = { roma: 0, qq: 0, user: 0 };
 
-  return {
-    stats,
-    lines: lines.map((line) => {
+  const done = lines.map((line) => {
       const modern = modernSpelling(tokenizer, line.text);
       const kata = nativeKatakana(tokenizer, modern);
       const raw = fixNiAdverb(fixIta(fixSuru(fixMitai(applyKatakana(kata.tokens, kata.runs)))));
@@ -901,8 +903,13 @@ export async function analyzeLyrics(lines, opts = {}) {
       mergeCompounds(tokens);
       applyDictPatch(tokens, kata.text);
 
+      // 歌词里用括号标的读音（见 clean-lyrics.js）。排在罗马音之前：罗马音多半不带括号里的字，
+      // 先把它们标出来，对齐时跳过；对不上再连它们一起对（有的歌词源罗马音里带着）
+      const cleaned = cleanLine(tokens, line.text, { mergeTokens });
       if (line.roma) {
-        const res = correctWithRomaji(tokens, line.roma, { tokenizer, text: kata.text });
+        const dict = { tokenizer, text: kata.text };
+        let res = cleaned ? correctWithRomaji(tokens, line.roma, dict, (t) => t.x) : { n: 0, merges: [] };
+        if (!res.ok) res = correctWithRomaji(tokens, line.roma, dict);
         for (const mg of res.merges.sort((a, b) => b.from - a.from)) mergeTokens(tokens, mg.from, mg.to, mg.r, 'roma');
         stats.roma += res.n;
       }
@@ -938,7 +945,8 @@ export async function analyzeLyrics(lines, opts = {}) {
       for (const t of raw) rawAt.push(rawAt[rawAt.length - 1] + t.surface_form.length);
       // text 取歌词原文里的那一段（分词用的可能是换成现代写法的字）
       const grammar = matchGrammar(raw).map((g) => ({ ...g, text: line.text.slice(rawAt[g.start], rawAt[g.end]), start: rawToTok[g.start], end: rawToTok[g.end - 1] + 1 }));
-      return { ...line, tokens, grammar };
-    }),
-  };
+      const out = { ...line, tokens, grammar };
+      return cleaned ? finishClean(out, cleaned) : out;
+  });
+  return { stats, lines: done };
 }

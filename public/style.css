@@ -456,7 +456,7 @@ ruby { ruby-align: center; }
 /* 正在改读音的那个字：圈实，上面的假名（边输入边变）用同一个颜色 */
 .edit-mode .seg.k.editing { outline: 1.5px solid var(--warn); background: rgba(255, 212, 121, .14); }
 .edit-mode .seg.k.editing rt { color: var(--warn); opacity: 1; }
-.edit-mode .seg.src-roma rt, .edit-mode .seg.src-qq rt { color: var(--vocab); opacity: 1; }
+.edit-mode .seg.src-roma rt, .edit-mode .seg.src-qq rt, .edit-mode .seg.src-paren rt { color: var(--vocab); opacity: 1; }
 .edit-mode .seg.src-user rt { color: var(--warn); opacity: 1; }
 .edit-mode .timed .fu { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: inherit; }
 

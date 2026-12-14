@@ -551,6 +551,7 @@ function jpHTML(line, li) {
   let html = '';
   const hold = holdPlan(line);
   line.tokens.forEach((tok, ti) => {
+    if (tok.x) return; // 歌词里用括号标的读音已经标到字上了（server/clean-lyrics.js），括号和里面的假名不画
     let ci = tok.i0, inner = '';
     tok.segs.forEach((seg, si) => {
       const c0 = ci;
@@ -620,7 +621,7 @@ function renderLines() {
 function renderFocus() {
   const i = S.active;
   const line = S.lines[i];
-  const plain = (l) => (l && !l.gap ? esc(l.text) : '');
+  const plain = (l) => (l && !l.gap ? esc(l.ctext ?? l.text) : ''); // ctext：去掉了读音括号的那一行（没有这种括号的句子没有它）
   const prev = S.lines[i - 1];
   $('#f-prev').innerHTML = plain(prev);
   $('#f-prev').dataset.i = prev && !prev.gap ? i - 1 : '';
@@ -1766,7 +1767,7 @@ function editClick(e) {
   editing = { line, li, ti, si, seg, orig: seg.r || '', live: null };
   $('#rp-seg').textContent = seg.t;
   $('#rp-input').value = seg.r || '';
-  const from = { roma: '已按歌词源的罗马音自动纠正', qq: '已按 QQ 音乐的注音自动纠正', user: '你修改过这个读音' }[seg.src];
+  const from = { roma: '已按歌词源的罗马音自动纠正', qq: '已按 QQ 音乐的注音自动纠正', paren: '歌词里用括号标的读音', user: '你修改过这个读音' }[seg.src];
   // 词典读音可以点：自动纠正纠错了的时候，点一下就改回词典的读音（按下面选的范围保存）
   const dict = seg.auto && seg.auto !== seg.r ? `词典读音：<button class="rp-auto" data-r="${esc(seg.auto)}" title="点一下改用词典读音">${esc(seg.auto)}</button>` : '';
   $('#rp-info').innerHTML = [from ? esc(from) : '', dict].filter(Boolean).join('　') || '词典自动标注';
