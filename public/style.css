@@ -1186,3 +1186,26 @@ input[type=checkbox]:checked::before { background: #2a2635; box-shadow: 0 2px 5p
 @keyframes fp-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
 @keyframes fp-out { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
 @media (prefers-reduced-motion: reduce) { #follow-pop { animation: none; } }
+
+/* ---------------- 小窗歌词 ----------------
+   Mac App 另开的透明小窗口里载入的同一个页面（地址带 ?mini=1，app.js 给 <html> 加上 mini）。
+   只留 KTV 样式的那两行歌词，铺满整个小窗；背景、顶栏、播放器、别的样式一律不画。字的大小跟着小窗的宽和高走 */
+html.mini, html.mini body { background: transparent; }
+html.mini body > :not(#app), html.mini #app > :not(#stage), html.mini #stage > :not(#ktv), html.mini #k-scene { display: none !important; }
+html.mini #stage { display: block; position: fixed; inset: 0; padding: 0; margin: 0; }
+/* 鼠标移到小窗上（html.hover，由外壳加）：垫一层半透明的底、描一圈边，看得出小窗有多大、好拖好调 */
+html.mini #ktv { display: block; position: absolute; inset: 0; border-radius: 16px; transition: background-color .25s ease, box-shadow .25s ease; }
+html.mini.hover #ktv { background-color: rgba(22, 20, 30, .52); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+/* 两行连同翻译、罗马音正好排满小窗的高：除数 = 两行加起来有多少个 --ks 那么高（开着的东西越多，字越小） */
+html.mini #k-lines { --ks: min(5.6vw, 100vh / 5.9); top: 0; bottom: 0; padding: 0 3vw; justify-content: center; gap: 0; translate: none; animation: none; }
+html.mini #app.no-roma #k-lines { --ks: min(5.6vw, 100vh / 5); }
+html.mini #app.no-zh #k-lines { --ks: min(5.6vw, 100vh / 4.8); }
+html.mini #app.no-zh.no-roma #k-lines { --ks: min(5.6vw, 100vh / 3.9); }
+html.mini .k-line .zh { font-size: calc(var(--ks) * .36); }
+html.mini .k-line .roma { font-size: calc(var(--ks) * .28); }
+/* 底下可能是任何东西（白的文档、花的网页）：字一律是白的，外面裹一圈深色的边和阴影，在什么上面都看得清 */
+/* 深色的边是两道错开 1px 的硬阴影叠出来的（不到 1px 的偏移 WebKit 画不出来）；不能用 text-shadow——逐字填色的字本身是透明的，阴影会从字里透出来 */
+html.mini .k-line .jp { filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, .78)) drop-shadow(-1px -1px 0 rgba(0, 0, 0, .78)) drop-shadow(0 1px 5px rgba(0, 0, 0, .45)); }
+html.mini .k-line .zh, html.mini .k-line .roma { color: #fff; text-shadow: 0 0 3px rgba(0, 0, 0, .95), 0 1px 6px rgba(0, 0, 0, .7); }
+html.mini .k-line > .jp, html.mini .k-line > .roma, html.mini .k-line > .zh { opacity: .84; }
+html.mini .k-line.active > .jp, html.mini .k-line.active > .roma, html.mini .k-line.active > .zh, html.mini .k-line.solo > .jp { opacity: 1; }

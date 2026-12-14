@@ -101,6 +101,10 @@ document.documentElement.classList.add('mac-app');
 })();
 """
 
+// 主窗口里的网页视图：窗口不在前台时点它，这一下直接算数（点到哪个按钮、哪个输入框就是哪个），不用先点一下把窗口叫到前台
+final class MainWebView: WKWebView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
 final class DragWindow: NSWindow {
   var dragRects: [CGRect] = []  // 网页坐标（左上角为原点，单位和 CSS 像素一样）
   var blockRects: [CGRect] = []
@@ -124,13 +128,48 @@ final class DragWindow: NSWindow {
   }
 }
 
+// ---------- 小窗歌词 ----------
+// 一个透明、没有边框、浮在所有窗口上面的小窗口，里面是同一个界面的「小窗」版（地址带 ?mini=1，只画两行歌词，见 app.js / style.css）。
+// 小窗和主窗口是二选一的：开小窗（资料库的搜索框里输入 WINDOWED 回车，或菜单「窗口 → 小窗歌词」）时主窗口关掉，
+// App 留在后台；主窗口一打开（点程序坞图标、小窗上的「主窗口」按钮、菜单），小窗就关掉。
+// 鼠标按在小窗上哪里都是拖动（网页收不到点击，小窗只管显示），靠近边缘是调大小。
+// 鼠标移到小窗上时右上角出现三个按钮：锁定 / 解锁、回到主窗口、关闭小窗。
+final class MiniPanel: NSPanel {
+  override var canBecomeKey: Bool { false }
+  override var canBecomeMain: Bool { false }
+  override func sendEvent(_ e: NSEvent) {
+    if e.type == .leftMouseDown {
+      // 离边缘远的地方：拖动整个小窗。靠边的那一圈留给系统调大小
+      if NSRect(origin: .zero, size: frame.size).insetBy(dx: 7, dy: 7).contains(e.locationInWindow) { performDrag(with: e); return }
+    }
+    if e.type == .rightMouseDown { return } // 不要网页的右键菜单
+    super.sendEvent(e)
+  }
+}
+// 那三个按钮自己是另一个小窗口，叠在小窗的右上角：锁定以后小窗整个不接鼠标（鼠标穿过去点下面的东西），
+// 按钮要是还在小窗里面就再也点不到了——解不了锁、也关不掉
+final class MiniBarPanel: NSPanel {
+  override var canBecomeKey: Bool { false }
+  override var canBecomeMain: Bool { false }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
   var window: DragWindow!
   var web: WKWebView!
   let server = Server()
+  // 小窗歌词
+  var mini: MiniPanel?
+  var miniWeb: WKWebView?
+  var miniBar: MiniBarPanel?
+  var miniLockButton: NSButton?
+  var miniItem: NSMenuItem?
+  var miniLockItem: NSMenuItem?
+  var miniTimer: Timer?
+  var miniHover = false
+  var miniLocked = false
+  var miniFlashUntil = Date.distantPast // 这个时刻之前一直亮着轮廓和按钮（刚打开时）
 
-  func applicationDidFinishLaunching(_ note: Notification) {
-    buildMenu()
+  func makeConfig() -> WKWebViewConfiguration {
     let config = WKWebViewConfiguration()
     // 高刷新率的屏幕（120Hz 的 MacBook Pro 等）上跟着屏幕的刷新率画：WebKit 默认把页面里的动画限制在 60 帧左右，
     // 歌词滚动、逐字填色都是页面自己一帧一帧画的，同一台机器上就比 Chrome 里（跟着屏幕走）显得卡。
@@ -142,10 +181,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       let set = unsafeBitCast(config.preferences.method(for: setSel), to: SetFeature.self)
       for f in feats where (f.value(forKey: "key") as? String) == "PreferPageRenderingUpdatesNear60FPSEnabled" { set(config.preferences, setSel, false, f) }
     }
+    return config
+  }
+
+  func applicationDidFinishLaunching(_ note: Notification) {
+    buildMenu()
+    let config = makeConfig()
     config.websiteDataStore = .default() // 界面偏好存在 localStorage 里，要留下来
     config.userContentController.addUserScript(WKUserScript(source: DRAG_SCRIPT, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     config.userContentController.add(self, name: "uta")
-    web = WKWebView(frame: .zero, configuration: config)
+    web = MainWebView(frame: .zero, configuration: config)
     // 不接受拖进来的东西：本程序用不到拖放，而 WebKit 在拖动经过页面时会画插入光标
     // （一条竖线，或者带个小方块的横线），拖窗口、拖歌词时偶尔会留在屏幕上，看着像一条紫线
     web.unregisterDraggedTypes()
@@ -158,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                       backing: .buffered, defer: false)
     window.title = "唱歌学日语"
+    window.isReleasedWhenClosed = false // 关了以后还要再打开（App 留在后台，见 applicationShouldTerminateAfterLastWindowClosed）
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
     window.backgroundColor = NSColor(red: 0.114, green: 0.102, blue: 0.149, alpha: 1) // 和界面的底色一样
@@ -172,6 +218,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     window.setFrameAutosaveName("main")
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    // 主窗口只要又成了当前窗口（从程序坞里放大回来等），小窗就关掉：两个不同时开着
+    NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: window, queue: .main) { [weak self] _ in self?.closeMini() }
+    // 启动时带 --mini：直接把小窗歌词打开（调试用）
+    if CommandLine.arguments.contains("--mini") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.openMini() } }
 
     web.loadHTMLString("""
       <html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#1d1a26;color:#bbb;font:15px -apple-system">
@@ -252,8 +302,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     web.evaluateJavaScript(js, completionHandler: nil)
   }
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { syncLights() }
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { syncLights() }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { if webView === web { syncLights() } }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { if webView === web { syncLights() } else { applyMiniClasses() } }
 
   // 端口上已经有一份在跑（比如以前从终端启动的）：不是这个 App 里的就让它退出，换成自己的
   func boot() async {
@@ -281,13 +331,162 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   // 网页报来的「能拖 / 不能拖」区域（见 DRAG_SCRIPT）
   func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
     guard let text = message.body as? String, let data = text.data(using: .utf8),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: [[Double]]] else { return }
+          let any = try? JSONSerialization.jsonObject(with: data) else { return }
+    if let cmd = (any as? [String: Any])?["cmd"] as? String { // 命令（现在只有一个：开 / 关小窗歌词）
+      if cmd == "mini" { toggleMini() }
+      return
+    }
+    guard let obj = any as? [String: [[Double]]] else { return }
     let rects = { (key: String) in (obj[key] ?? []).compactMap { r in r.count == 4 ? CGRect(x: r[0], y: r[1], width: r[2], height: r[3]) : nil } }
     window.dragRects = rects("drag")
     window.blockRects = rects("block")
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+  // ---------- 小窗歌词 ----------
+  @objc func toggleMini() { if let m = mini, m.isVisible { showMain() } else { openMini() } }
+  @objc func toggleMiniLock() { if let m = mini, m.isVisible { setMiniLocked(!miniLocked) } }
+  @objc func closeMiniOnly() { closeMini() } // 小窗上的 ×：只关小窗。主窗口这时是关着的，App 留在后台，点程序坞图标回来
+  // 打开主窗口（顺带关掉小窗：两个不同时开着）
+  @objc func showMain() {
+    closeMini()
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(web)
+    // 这时 App 多半不在前台（人在别的 App 里，点的是小窗上的按钮——小窗不会把 App 带到前台）。
+    // 新系统上 App 自己要求到前台不一定被答应；没到前台的话主窗口虽然露出来了，却不是当前窗口：
+    // 鼠标移到按钮上不变手型，点输入框的头一下也只是把 App 叫到前台。所以再照「打开这个 App」的路子走一遍（和点程序坞图标一样，一定到前台）
+    if !NSApp.isActive {
+      NSApp.activate(ignoringOtherApps: true)
+      let cfg = NSWorkspace.OpenConfiguration()
+      cfg.activates = true
+      NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg, completionHandler: nil)
+    }
+  }
+  // 点程序坞里的图标：主窗口没开着就打开它
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !window.isVisible || window.isMiniaturized { if window.isMiniaturized { window.deminiaturize(nil) }; showMain() }
+    return true
+  }
+
+  func openMini() {
+    if mini == nil { buildMini() }
+    guard let panel = mini, let w = miniWeb, let bar = miniBar else { return }
+    setMiniLocked(false)
+    w.load(URLRequest(url: URL(string: BASE + "/?mini=1")!))
+    panel.orderFrontRegardless()
+    if bar.parent == nil { panel.addChildWindow(bar, ordered: .above) } // 按钮条跟着小窗走、叠在它上面
+    placeMiniBar()
+    miniItem?.state = .on
+    // 刚打开时把小窗的轮廓和按钮亮几秒：这会儿可能还没有歌词，不亮一下不知道它在哪
+    miniFlashUntil = Date().addingTimeInterval(4)
+    miniTimer?.invalidate()
+    let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.pollMiniHover() }
+    RunLoop.main.add(t, forMode: .common)
+    miniTimer = t
+    window.close() // 主窗口关掉（App 不退出，见 applicationShouldTerminateAfterLastWindowClosed）
+  }
+  func closeMini() {
+    guard let panel = mini, panel.isVisible else { return }
+    miniTimer?.invalidate(); miniTimer = nil
+    setMiniLocked(false)
+    miniHover = false
+    miniBar?.alphaValue = 0
+    panel.orderOut(nil)
+    miniWeb?.loadHTMLString("", baseURL: nil) // 页面换成空的：藏起来以后不再连着服务、不再跑动画
+    miniItem?.state = .off
+  }
+  // 锁定：鼠标直接穿过小窗，点到下面的东西（小窗拖不动了）。按钮条是另一个窗口，照样点得到，再点一下锁就解开
+  func setMiniLocked(_ on: Bool) {
+    miniLocked = on
+    mini?.ignoresMouseEvents = on
+    miniLockItem?.state = on ? .on : .off
+    if let b = miniLockButton {
+      b.image = NSImage(systemSymbolName: on ? "lock.fill" : "lock.open.fill", accessibilityDescription: nil)
+      b.contentTintColor = on ? .systemYellow : .white
+      b.toolTip = on ? "已锁定（鼠标穿过歌词）。点一下解锁" : "锁定：鼠标穿过歌词，点得到下面的东西"
+    }
+    applyMiniClasses()
+  }
+  // 鼠标在不在小窗上：自己每 0.1 秒看一眼鼠标的位置。不靠窗口的鼠标事件——锁定以后小窗收不到任何鼠标事件
+  func pollMiniHover() {
+    guard let panel = mini, panel.isVisible else { return }
+    let on = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false) || Date() < miniFlashUntil
+    if on != miniHover { setMiniHover(on) }
+  }
+  func setMiniHover(_ on: Bool) {
+    miniHover = on
+    miniBar?.ignoresMouseEvents = !on // 看不见的时候别挡着下面
+    NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.2; miniBar?.animator().alphaValue = on ? 1 : 0 }
+    applyMiniClasses()
+  }
+  // 告诉小窗里的页面要不要垫底色、描边（html.hover）：鼠标在小窗上而且没锁定时才要（锁定了拖不了，只亮按钮）
+  func applyMiniClasses() {
+    miniWeb?.evaluateJavaScript("document.documentElement.classList.toggle('hover', \(miniHover && !miniLocked))", completionHandler: nil)
+  }
+  func placeMiniBar() {
+    guard let panel = mini, let bar = miniBar else { return }
+    let f = panel.frame, s = bar.frame.size
+    bar.setFrameOrigin(NSPoint(x: f.maxX - s.width - 10, y: f.maxY - s.height - 8))
+  }
+  func buildMini() {
+    let size = NSSize(width: 860, height: 200)
+    let vis = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+    let panel = MiniPanel(contentRect: NSRect(x: vis.midX - size.width / 2, y: vis.minY + 80, width: size.width, height: size.height),
+                          styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.level = .floating
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = false // 切到别的 App 时照样留着（面板默认会跟着藏起来）
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary] // 每个桌面都有，别的 App 全屏时也在
+    panel.minSize = NSSize(width: 360, height: 96)
+    panel.isReleasedWhenClosed = false
+
+    let w = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: makeConfig())
+    w.setValue(false, forKey: "drawsBackground") // 网页自己不铺底色：页面透明的地方就是透明的
+    w.unregisterDraggedTypes()
+    w.navigationDelegate = self // 页面载入好以后要把 hover 的状态再告诉它一遍（见 didFinish）
+    panel.contentView = w
+    panel.setFrameAutosaveName("mini") // 记住上次摆在哪、多大
+
+    // 按钮条：锁定 / 解锁、回到主窗口、关闭小窗
+    func button(_ symbol: String, _ tip: String, _ action: Selector, _ x: CGFloat) -> NSButton {
+      let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
+      b.isBordered = false
+      b.contentTintColor = .white
+      b.toolTip = tip
+      b.frame = NSRect(x: x, y: 2, width: 28, height: 24)
+      return b
+    }
+    let barSize = NSSize(width: 100, height: 28)
+    let bar = MiniBarPanel(contentRect: NSRect(origin: .zero, size: barSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    bar.isOpaque = false
+    bar.backgroundColor = .clear
+    bar.hasShadow = false
+    bar.level = .floating
+    bar.isFloatingPanel = true
+    bar.hidesOnDeactivate = false
+    bar.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    bar.isReleasedWhenClosed = false
+    bar.alphaValue = 0
+    bar.ignoresMouseEvents = true
+    let pill = NSView(frame: NSRect(origin: .zero, size: barSize))
+    pill.wantsLayer = true
+    pill.layer?.backgroundColor = NSColor(white: 0, alpha: 0.62).cgColor
+    pill.layer?.cornerRadius = 14
+    let lock = button("lock.open.fill", "", #selector(toggleMiniLock), 8)
+    pill.addSubview(lock)
+    pill.addSubview(button("macwindow", "回到主窗口（小窗关掉）", #selector(showMain), 36))
+    pill.addSubview(button("xmark", "关闭小窗歌词（App 留在后台，点程序坞图标回来）", #selector(closeMiniOnly), 64))
+    bar.contentView = pill
+
+    mini = panel; miniWeb = w; miniBar = bar; miniLockButton = lock
+    let nc = NotificationCenter.default
+    nc.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in self?.placeMiniBar() }
+  }
+
+  // 主窗口关了不退出：App 留在后台（服务照常跑，小窗歌词照常显示），点程序坞图标再把主窗口打开；要退出按 ⌘Q
+  func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
   func applicationWillTerminate(_ note: Notification) { server.stop() }
 
   // 页面里的 window.close()（退出程序时）
@@ -356,9 +555,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     ])
     let reloadItem = item("重新载入", #selector(reload), "r"); reloadItem.target = self
     sub("显示", [reloadItem, item("进入全屏幕", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+    let mainItem = item("主窗口", #selector(showMain), "0"); mainItem.target = self
+    let miniToggle = item("小窗歌词", #selector(toggleMini), "l", [.command, .shift]); miniToggle.target = self
+    let miniLock = item("锁定小窗歌词（鼠标穿过）", #selector(toggleMiniLock), "l", [.command, .option]); miniLock.target = self
+    miniItem = miniToggle; miniLockItem = miniLock
     sub("窗口", [
       item("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
       item("关闭", #selector(NSWindow.performClose(_:)), "w"),
+      .separator(),
+      mainItem, miniToggle, miniLock,
     ])
     NSApp.mainMenu = main
   }

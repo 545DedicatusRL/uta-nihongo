@@ -41,7 +41,12 @@ const DEFAULT_PREFS = {
 };
 let prefs = { ...DEFAULT_PREFS };
 try { const saved = JSON.parse(localStorage.getItem('uta-prefs') || '{}'); prefs = { ...prefs, ...saved, levels: { ...prefs.levels, ...(saved.levels || {}) } }; } catch { /* 无痕模式等 */ }
-const savePrefs = () => { try { localStorage.setItem('uta-prefs', JSON.stringify(prefs)); } catch { /* 忽略 */ } };
+// 小窗歌词：Mac App 另开的一个透明、置顶的小窗口，载入的是同一个页面，地址带 ?mini=1。
+// 它固定用 KTV 样式的那两行歌词，别的都不画（见 style.css 的 html.mini）。偏好和主窗口存在同一个地方，
+// 所以小窗里不保存偏好（不然会把主窗口的样式存成 KTV）；主窗口改了假名 / 翻译这些开关，小窗跟着变（见文件后面的 storage 监听）
+const MINI = new URLSearchParams(location.search).has('mini');
+if (MINI) { document.documentElement.classList.add('mini'); prefs.view = 'ktv'; }
+const savePrefs = () => { if (MINI) return; try { localStorage.setItem('uta-prefs', JSON.stringify(prefs)); } catch { /* 忽略 */ } };
 // 韩语歌的小照顾：罗马音没开的话，放韩语歌时临时打开，换到别的歌再收回去。
 // 不改设置本身（prefs.roma），所以放到一半退出也不会留下一个不知道谁打开的罗马音；这期间手动点了开关，就按手动的来。
 // 判断从简：流派是 K-Pop / Korean，或者歌名、歌手、专辑里有韩文。
@@ -2944,7 +2949,7 @@ const ktvTilt = (() => {
     mx = x; my = y; raf ||= requestAnimationFrame(put);
   };
   document.addEventListener('mousemove', (e) => {
-    if (prefs.view !== 'ktv' || prefs.lessMotion || noMotion.matches) return;
+    if (MINI || prefs.view !== 'ktv' || prefs.lessMotion || noMotion.matches) return;
     if (e.clientX === lx && e.clientY === ly) return; // 鼠标没动、只是底下的东西变了，浏览器也会发这个事件：不算
     lx = e.clientX; ly = e.clientY;
     move(clamp(lx / innerWidth * 2 - 1, -1, 1), clamp(ly / innerHeight * 2 - 1, -1, 1), true);
@@ -2954,17 +2959,35 @@ const ktvTilt = (() => {
 })();
 // 口令。回车时先把搜索框清空（列表回到没搜索的样子，这次输入不留痕迹），再换样式
 const KTV_WORD = /^ktv\s*mode$/i;
+// 小窗歌词的入口：同样在搜索框里输入 WINDOWED 回车（大小写都行）。再输入一次就关掉
+const MINI_WORD = /^windowed$/i;
+function toggleMini() {
+  const shell = window.webkit?.messageHandlers?.uta; // Mac App 的外壳（见 macos/main.swift）
+  if (!shell) return toast('小窗歌词只有 Mac App 里有');
+  shell.postMessage(JSON.stringify({ cmd: 'mini' }));
+}
 for (const id of ['#lib-search', '#vocab-search']) {
   $(id).addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || composing(e) || !KTV_WORD.test(e.target.value.trim())) return;
+    const word = e.target.value.trim(), mini = MINI_WORD.test(word);
+    if (e.key !== 'Enter' || composing(e) || !(mini || KTV_WORD.test(word))) return;
     e.preventDefault();
     e.target.value = '';
     e.target.dispatchEvent(new Event('input'));
     e.target.blur();
     $('#library').hidden = true; $('#vocab').hidden = true;
+    if (mini) return toggleMini();
     if (prefs.view !== 'ktv') setView('ktv');
   });
 }
+// 小窗里：主窗口改了偏好（假名、翻译、罗马音的开关…）就跟着变，样式仍然固定是那两行
+if (MINI) addEventListener('storage', (e) => {
+  if (e.key !== 'uta-prefs' || !e.newValue) return;
+  try { const saved = JSON.parse(e.newValue); prefs = { ...prefs, ...saved, levels: { ...prefs.levels, ...(saved.levels || {}) }, view: 'ktv' }; } catch { return; }
+  applyPrefs();
+  for (const el of ktv.lines) el._line = undefined;
+  renderKtv(true);
+  collectFill();
+});
 
 // ---------------- 实验：滚动 ⇄ 大字 的过渡，封面飞过去 ----------------
 // 触发：大字样式下点底栏的小封面 → 滚动；滚动样式下点大封面 → 大字；顶栏的「滚动 / 大字」按钮和快捷键也走这里。
@@ -3347,7 +3370,7 @@ requestAnimationFrame(frame);
 // 还没看过指引：等界面先出来再放。地址加 ?guide 可以强制放一遍；调试入口（?debug）默认不放，免得挡住测试
 {
   const q = new URLSearchParams(location.search);
-  if (q.has('guide') || (!prefs.guide && !q.has('debug'))) setTimeout(showGuide, 900);
+  if (!MINI && (q.has('guide') || (!prefs.guide && !q.has('debug')))) setTimeout(showGuide, 900);
 }
 // 调试入口：地址加 ?debug 后可在控制台用 __uta.onState(...) 模拟播放状态
 if (new URLSearchParams(location.search).has('debug')) { es.close(); window.__uta = { onState, S, clock, prefs, tick, stepReading, setView }; }
