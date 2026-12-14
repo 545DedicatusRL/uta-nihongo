@@ -474,15 +474,16 @@ export async function pickBest(candidates) {
 }
 
 // ---------------- QQ 的逐字歌词（QRC）补到别的歌词上 ----------------
-// 网易云的歌词没有逐字时间时，到 QQ 音乐找同一首歌，把它的逐字时间对到网易云这份歌词上（文字、翻译、罗马音都还是网易云的）。
+// 歌词源是网易云时，到 QQ 音乐找同一首歌，把它的逐字时间对到网易云这份歌词上（文字、翻译、罗马音都还是网易云的）。
+// 网易云自己带着逐字时间的歌也这样做：QQ 的逐字歌词打得更细、更准，能拿到就优先用它；拿不到、对不上就还用网易云自带的。
 // QQ 的搜索接口（searchQQ 用的那个）限流很紧：查不了几次就不再返回结果，十来分钟才恢复。
 // 所以找歌优先用另一个轻量的「搜索联想」接口（searchQQLite）：它只给歌名、歌手、编号，没有时长，但实测主搜索被限时它照常能用；
 // 找到的是不是同一首歌、同一个录音，反正要靠歌词文字和时间对不对得上来确认（mergeWords），不靠时长。另外：
-//   - 只在真的没有逐字时才去查，查到的另存一份（lyrics/qrc-…json），以后直接用；
+//   - 每首歌只查一次，查到的另存一份（lyrics/qrc-…json），以后直接用；
 //   - 新歌自动找歌词时本来就搜过一遍 QQ（findCandidates）：直接用那批结果（pool），不再搜第二遍；
 //   - 两次查询之间至少隔 QRC_GAP；还没到时间的这次就先用逐行的，下次载入这首歌再说；
-//   - 两个搜索接口都没有返回结果，多半是被限流了：不记成「QQ 没有」，这首歌过 QRC_RETRY 再试，
-//     而且接下来 QRC_PAUSE 之内哪首歌都不查（限流的时候接着问只会拖得更久）；
+//   - 没搜到东西、又说不准是不是被限流了：不记成「QQ 没有」，这首歌过 QRC_RETRY 再试；
+//     连联想接口都出错时，接下来 QRC_PAUSE 之内哪首歌都不查（限流的时候接着问只会拖得更久）；
 //   - 这次等不及（超过 wait）先给了逐行的：后台查完以后通过 onLate 告诉调用的地方，界面可以马上换成逐字的；
 //   - 只有「搜到了歌，但它没有逐字 / 歌词对不上」才记下来，QRC_NONE_TTL 之内不再查。
 // 任何一步出错都原样返回传进来的歌词：宁可没有逐字，也不能让整首歌没歌词。
@@ -515,13 +516,25 @@ async function qrcFromQQ(lyrics, cand, track, file, pool) {
   if (!list && title) {
     const ref = { name: title, artist: artists.join(' / '), duration: cand.duration || track?.duration || 0 };
     const names = { titles: [norm(title)], artists: artists.map(norm), tags: [titleTags(title)], albums: [cand.album].filter(Boolean) };
-    const query = `${cleanTitle(title)} ${artists[0] || ''}`.trim();
+    // 联想接口：先按「歌名 歌手」找，没有再只按歌名找——歌手的写法两边常常不一样，带上反而一条都没有
+    const queries = [...new Set([`${cleanTitle(title)} ${artists[0] || ''}`.trim(), cleanTitle(title)])].filter(Boolean);
+    let found = [], liteOk = true, mainOk = false;
+    for (const q of queries) {
+      try { found = await searchQQLite(q); } catch { liteOk = false; break; }
+      if (found.length) break;
+    }
     // 联想接口不给时长：打分时当作时长一致，是不是同一个录音留给歌词去核对
-    let found = (await searchQQLite(query).catch(() => [])).map((c) => ({ ...c, duration: ref.duration }));
-    if (!found.length && !pool) found = await searchQQ(query).catch(() => []);
+    found = found.map((c) => ({ ...c, duration: ref.duration }));
+    if (!found.length && !pool) { try { found = await searchQQ(queries[0]); mainOk = true; } catch { /* 多半是限流 */ } }
+    if (!found.length) {
+      if (!liteOk) qrcNextAt = Date.now() + QRC_PAUSE; // 连联想接口都出错了：歇一阵
+      // 两个接口都正常、都说没有：QQ 上确实没有这首歌。否则说不准（主搜索被限流了），这首过一阵再试
+      if (liteOk && mainOk) { writeJSON(file, { v: QRC_V, at: Date.now(), none: 1, found: 0, tried: [] }); return { none: 1 }; }
+      return null;
+    }
     list = found.map((c) => ({ ...c, score: scoreCandidate(c, ref, names) }));
   }
-  if (!list?.length) { qrcNextAt = Date.now() + QRC_PAUSE; return null; } // 都没搜到东西多半是限流：歇一阵
+  if (!list?.length) return null;
   const ranked = list.filter((c) => c.score >= 70).sort((a, b) => b.score - a.score).slice(0, 2);
   const tried = []; // 试过哪几首、为什么没用上：记在缓存里，以后查起来知道是「QQ 没有逐字」还是「歌词对不上」
   for (const c of ranked) {
@@ -544,7 +557,8 @@ export async function withQrc(lyrics, cand, track, { refresh = false, wait = 350
   try {
     if (!lyrics?.lines?.length || !cand || (cand.source !== 'netease' && cand.source !== 'qq')) return lyrics;
     if (!qrcEnabled()) return lyrics.qrc && lyrics.flags?.words ? stripWords(lyrics) : lyrics; // 关掉了：QRC 来的逐字时间不用
-    if (lyrics.flags?.words) return lyrics;
+    // QQ 自己的歌词：有逐字时间就已经是 QRC 的了。网易云的不管有没有自带逐字都往下走（QRC 优先）
+    if (cand.source === 'qq' && lyrics.flags?.words) return lyrics;
     const key = `${cand.source}-${safeName(cand.id)}`, file = `lyrics/qrc-${key}.json`;
     if (cand.source === 'netease') {
       const hit = readJSON(file, null);
@@ -572,7 +586,8 @@ export function lyricFlags(cand, lyrics) {
   const f = lyrics?.flags;
   if (!f) return f;
   if (!qrcEnabled()) return lyrics.qrc && f.words ? { ...f, words: false } : f;
-  if (f.words) return lyrics.qrc ? { ...f, qrc: true } : f;
+  if (lyrics.qrc && f.words) return { ...f, qrc: true };
+  // 网易云的条目：存着对得上的 QRC 就算（它自带逐字时也一样，载入时用的是 QRC）
   if (cand?.source === 'netease') {
     const hit = readJSON(`lyrics/qrc-netease-${safeName(cand.id)}.json`, null);
     if (hit?.v === QRC_V && hit.yrc) return { ...f, words: true, qrc: true };

@@ -108,7 +108,7 @@ async function loadSong(track, { refresh = false } = {}) {
       else cand = null;
     }
     if (cand) lyrics = await fetchLyrics(cand, refresh);
-    // 没有逐字时间的：用 QQ 音乐的逐字歌词补上（设置 → 更多 → 解析 QRC；补不了就还是原来那份）
+    // 用 QQ 音乐的逐字歌词（QRC）的时间：没有逐字的补上，网易云自带逐字的也优先用它（设置 → 更多 → 解析 QRC；拿不到就还是原来那份）
     if (cand && lyrics) lyrics = await withQrc(lyrics, cand, track, { refresh, pool: qqPool, onLate: () => broadcast({ lyrics: key }) });
   } catch (e) { error = e.message; }
 
